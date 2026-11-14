@@ -6,7 +6,7 @@ BUILD  := build
 
 SRCS   := $(wildcard $(SRC)/*.s)
 OBJS   := $(patsubst %.s,$(BUILD)/%.o,$(SRCS))
-TARGET := $(BUILD)/echo-args
+TARGET := $(BUILD)/minic
 
 $(BUILD)/$(SRC)/.%.s: $(SRC)/%.s
 	@mkdir -p $(dir $@)
