@@ -1,18 +1,48 @@
 .global _start
 
-.section .text
+.text
 _start:
-  mov $1, %rax
-  mov $1, %rdi
-  lea msg(%rip), %rsi
-  mov $msglen, %rdx
-  syscall
+  ; read and prints
+  call repeat
 
   ; exit the program with code 0
   mov $0x3c, %rax
   mov $0, %rdi
   syscall
 
-.section .rodata
-msg: .ascii "Hello, world !\n"
-msglen = . - msg
+read_buf:
+  ; read stdin
+  mov $0, %rax
+  mov $0, %rdi
+  lea buf(%rip), %rsi
+  mov $bufcap, %rdx
+  syscall
+  
+  ; get the returned length in buflen
+  mov %rax, buflen(%rip)
+  ret
+
+print_buf:
+  ; print to stdout
+  mov $1, %rax
+  mov $1, %rdi
+  lea buf   (%rip), %rsi
+  mov buflen(%rip), %rdx
+  syscall
+  ret
+
+repeat:
+  ; read the buffer
+  call read_buf
+  
+  ; for now print it
+  call print_buf
+
+  ret
+  
+.bss
+
+; variables
+bufcap = 512
+buflen: .quad 0
+buf:    .skip bufcap

@@ -1,5 +1,8 @@
 AS := as
-LD := ld 
+LD := ld
+DBG := gdb
+
+FLAGS := -g
 
 SRC    := src
 BUILD  := build
@@ -16,7 +19,7 @@ $(BUILD)/$(SRC)/.%.s: $(SRC)/%.s
 %.o: .%.s 
 	@mkdir -p $(dir $@)
 	@echo AS $@
-	@$(AS) $< -o $@
+	@$(AS) $(FLAGS) $< -o $@
 
 build: $(OBJS)
 	@echo AS $(TARGET)
@@ -24,6 +27,9 @@ build: $(OBJS)
 
 run: build
 	@$(TARGET) $(ARGS)
+
+debug: clean build
+	@$(DBG) --args $(TARGET) $(ARGS)
 
 clean:
 	@rm -r $(BUILD)
