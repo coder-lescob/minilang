@@ -1,5 +1,5 @@
-AS    := gcc
-FLAGS := -nostdlib -fno-builtin
+AS := as
+LD := ld 
 
 SRC    := src
 BUILD  := build
@@ -16,11 +16,11 @@ $(BUILD)/$(SRC)/.%.s: $(SRC)/%.s
 %.o: .%.s 
 	@mkdir -p $(dir $@)
 	@echo AS $@
-	@$(AS) $(FLAGS) -c $< -o $@
+	@$(AS) $< -o $@
 
 build: $(OBJS)
 	@echo AS $(TARGET)
-	@$(AS) $(FLAGS) $(OBJS) -o $(TARGET)
+	@$(LD) $(OBJS) -o $(TARGET)
 
 run: build
 	@$(TARGET) $(ARGS)
