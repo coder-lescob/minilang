@@ -11,18 +11,15 @@ SRCS   := $(wildcard $(SRC)/*.s)
 OBJS   := $(patsubst %.s,$(BUILD)/%.o,$(SRCS))
 TARGET := $(BUILD)/minic
 
-$(BUILD)/$(SRC)/.%.s: $(SRC)/%.s
-	@mkdir -p $(dir $@)
-	@echo PC $@
-	@sed "s/;/#/g" $< > $@
+LOG := >>/dev/stderr
 
-%.o: .%.s 
+$(BUILD)/%.o: %.s 
 	@mkdir -p $(dir $@)
-	@echo AS $@
+	@echo AS $@ $(LOG)
 	@$(AS) $(FLAGS) $< -o $@
 
 build: $(OBJS)
-	@echo AS $(TARGET)
+	@echo AS $(TARGET) $(LOG)
 	@$(LD) $(OBJS) -o $(TARGET)
 
 run: build
@@ -33,4 +30,4 @@ debug: clean build
 
 clean:
 	@rm -r $(BUILD)
-	@echo clean builds
+	@echo clean builds $(LOG)
