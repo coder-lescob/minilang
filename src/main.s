@@ -1,4 +1,4 @@
-.global _start
+.global _start # entry point: _start
 .include "src/lexer.s"
 
 .section .text
