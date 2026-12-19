@@ -3,7 +3,7 @@
 .text
 _start:
   ; read and prints
-  call repeat
+  call next_token
 
   ; exit the program with code 0
   mov $0x3c, %rax
@@ -31,13 +31,83 @@ print_buf:
   syscall
   ret
 
-repeat:
-  ; read the buffer
-  call read_buf
-  
-  ; for now print it
-  call print_buf
+; input %rax, current index
+; output %rax, next index
+next_token:
+  movw $TOKEN_INVALID, token_type(%rip)
+  cmpq %rax, buflen(%rip)
+  ja no_fetch1 ; buflen > idx
 
+  ; fetch a new block
+  call read_buf
+  xor %rax, %rax
+no_fetch1:
+  
+  ; if '0' <= char <= '9' then number
+  lea buf(%rip), %rcx
+  cmpb $'0', (%rcx, %rax, 1)
+  jl not_num
+  cmpb $'9', (%rcx, %rax, 1)
+  ja not_num
+
+  ; number, ret val next index
+  call next_num
+  
+  ; write the token
+  movw $TOKEN_NUM, token_type(%rip)
+  movq acc(%rip), %rcx
+  movq %rcx, valbuf(%rip)
+
+  jmp end
+not_num:
+  
+  ; if char == EOF
+  lea buf(%rip), %rcx
+  cmpb $-1, (%rcx, %rax, 1)
+  jne not_eof
+  
+  ; set type to EOF
+  movw $TOKEN_EOF, token_type(%rip)
+
+  jmp end
+not_eof:
+  jmp end
+end:
+  ret
+
+; input val: current index
+; ret val: next index
+next_num:
+num_loop:
+  cmpq %rax, buflen(%rip)
+  ja no_fetch2
+  
+  ; fetch a new block
+  call read_buf
+  xor %rax, %rax
+no_fetch2:
+  
+  lea buf(%rip), %rcx
+  cmpb $'0', (%rcx, %rax, 1)
+  jl out_num
+  cmpb $'9', (%rcx, %rax, 1)
+  ja out_num
+  
+  ; classic algo:
+  ; acc = 10 * acc + buf[idx] - '0';
+  mov acc(%rip), %rcx
+  shlq $1, %rcx
+  shlq $3, acc(%rip)
+  add %rcx, acc(%rip)
+  leaq buf(%rip), %rcx
+  xor %rbx, %rbx
+  movb (%rcx, %rax, 1), %bxl
+  sub $'0', %rbx
+  add %rbx, acc(%rip)
+
+  inc %rax
+  jmp num_loop
+out_num: 
   ret
   
 .bss
@@ -46,3 +116,16 @@ repeat:
 bufcap = 512
 buflen: .quad 0
 buf:    .skip bufcap
+
+acc: .quad 0
+
+TOKEN_INVALID = -1
+TOKEN_EOF     = 0 ; end of file
+TOKEN_NUM     = 1 ; number : val;
+
+valcap = 512
+sizeof_token = 2 + valcap
+
+curr_token:
+token_type: .word 0
+valbuf:     .skip valcap
