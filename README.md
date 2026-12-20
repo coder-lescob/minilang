@@ -19,15 +19,18 @@ alloc x: 8 // allocates a quad word (aka a 64 bits integer)
 As you can see this will allocate 8 bytes but where ? Well on the stack. Each `alloc` must be paired with a `drop` to free the memory on the stack, drop should delete the allocated variables. Obviously you can allocate multiple variables at once with a single `alloc` using:
 
 ```mini
-alloc x: 8, y: 8 // allocates 2 quad words called x and y
+alloc x: 8 y: 8 // allocates 2 quad words called x and y
 ```
 
-Thus when you then say `drop` x and y are both dropped from the stack. Use the `@` operator to get the variable's nth byte. You can set it, read it and do all sort of math with it. The raw variable name is a pointer to the variable.
+Thus when you then say `drop` x and y are both dropped from the stack. Use the `@` operator to get an offset into the variable. Use an indicator at the start of the line like `byte`, `word`, `double` or `quad` to indicate the kind of arithmetic done. Use the indicator `ptr` to do pointer arithmetic with the variables, the raw variable name is a pointer to that variable.
 
 ```mini
-alloc x: 8, y: 8
-  x@0 = 5 // lowest byte is set to 5
-  y@0 = x@0 + 6 // the lowest byte of y is set to 5 + 6 = 11
+alloc x: 8 y: 8
+  byte x@0 = 5 // lowest byte is set to 5
+  word y@0 = 0xFF00 // set the lowest word of y to 0xFF00
+  quad y@0 = y@0 | (x@0 + 6) // y is set to 00 00 00 00 00 00 FF 0b
+  ptr  y@0 = x // now y is a pointer to x
+  ptr  y   = x // now y shadows x and the variable called y before is lost.
 drop
 ```
 
@@ -44,16 +47,16 @@ drop
 Functions are simple. They allow parameters which are always references to the given arguments meaning they can act like return values. Functions end at the `ret` keyword.
 
 ```mini
-fun f: x: 8, y: 8
-  y@0 = 5 // returns 5 at the lowest byte of y
+fun f: x: 8 y: 8
+  byte y@0 = 5 // returns 5 at the lowest byte of y
 ret
 ```
 
 Then functions can be called with the call keyword. The call mimic function signature just with `call` instead of `fun`.
 
 ```mini
-alloc x: 8, y: 8
-  call f: x, y // calls f, now y@0 is equal to 5
+alloc x: 8 y: 8
+  call f: x y // calls f, now y@0 is equal to 5
 drop
 ```
 
@@ -72,7 +75,7 @@ That's it. Well not exactly the language support inline assembly starting with `
 
 ```mini
 alloc x: 8
-  asm movq $0, x // x acts like the address of x
+  asm movq $0, x // x acts like the address of x, equivalent to `quad x@0 = 0`
 drop
 ```
 
