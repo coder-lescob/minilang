@@ -5,6 +5,7 @@
 _start:
   movq $0, buflen(%rip)
   xor %rax, %rax
+  mov %rax, lexer_read_ptr(%rip)
 loop:
   # read and prints
   call next_token
@@ -15,15 +16,11 @@ loop:
   je syntax_error_invalid_token
 
   # do whatever with token
-  push %rax
-  
   mov $1, %rax
   mov $1, %rdi
   lea token_type(%rip), %rsi
-  mov $10, %rdx
+  mov $2, %rdx
   syscall
-
-  pop %rax
 
   jmp loop
 end_loop:
@@ -33,26 +30,22 @@ end_loop:
   syscall
 
 syntax_error_invalid_token:
-  push %rax
-  
-  lea buf(%rip), %rcx
-  lea (%rcx, %rax, 1), %rcx
-  push %rcx
-
+  # prints an error message
   mov $1, %rax
   mov $2, %rdi
   lea invalid_tok_msg(%rip), %rsi
   mov $invalid_tok_msg_len, %rdx
   syscall
+
+  lea buf(%rip), %rcx
+  mov lexer_read_ptr(%rip), %rax
+  lea (%rcx, %rax, 1), %rsi
   
   mov $1, %rax
   mov $2, %rdi
-  pop %rcx
-  mov %rcx, %rsi
   mov $1, %rdx
   syscall
   
-  pop %rax
   jmp end_loop
 
 .section .rodata
