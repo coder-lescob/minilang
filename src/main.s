@@ -50,5 +50,5 @@ syntax_error_invalid_token:
 
 .section .rodata
 
-invalid_tok_msg: .ascii "Syntax error: Invalid character at start of token : "
+invalid_tok_msg: .ascii "Syntax error: Invalid character in token : "
 invalid_tok_msg_len = . - invalid_tok_msg

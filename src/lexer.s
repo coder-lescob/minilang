@@ -81,34 +81,43 @@ not_num:
   cmpb $'/', (%rcx)
   je next_op
   
-  xor %r11, %r11
-keywords_loop:
-  cmpq $numkw, %r11
-  jae  not_kw
+  # identifier or keyword
+  call guess_id_len
+  mov %rax, %rdi
 
-  # current token is keyword ?
-  call kwcmp
+  # move the read_ptr
+  addq %rdi, lexer_read_ptr(%rip)
   
-  lea keywords_len(%rip), %r10
-  mov (%r10, %r11, 8), %r10
-  inc %r11
-  cmp %r10, %rax
-  jne keywords_loop
+  # hash it
+  call fnv_1a_hash
+
+  # hash is in %rax
+  # compare the hash with all keywords
+  xorq %r10, %r10
+kw_loop:
+  cmpq $numkw, %r10
+  je not_kw
   
-  # loads the index in rcx
-  dec %r11
-  mov %r11, %rcx
-  and $0xFFFF, %rcx
-  
-  # write the token
+  # verify the hash
+  lea keywords_hashes(%rip), %rcx
+  cmpq %rax, (%rcx, %r10, 8)
+  jne next_kw
+
+  # keyword match !
   movw $TOKEN_KW_BASE, token_type(%rip)
-  addw %cx, token_type(%rip) 
-  
-  # skip the word in the buffer
-  addq %rax, lexer_read_ptr(%rip)
+  mov  %r10, %rdi
+  addw %di, token_type(%rip)
 
   jmp end
+next_kw:
+  inc %r10
+  jmp kw_loop
 not_kw:
+  
+  # not keyword, identifier
+  movw $TOKEN_ID, token_type(%rip)
+  movq %rax, valbuf(%rip)
+
   jmp end
 next_op:
   movw $TOKEN_OP, token_type(%rip)
@@ -161,29 +170,59 @@ no_fetch2:
 out_num: 
   ret
 
-# compares the string pointed by %rcx with the %r11th keyword
-# returns the length until it differs in %rax
-kwcmp:
-  xor %rax, %rax
-  lea keywords(%rip), %rbx
-  lea (%rbx, %r11, 8), %rbx
-cmploop:
-  # do I reach the null terminator of any ?
+# try to guess the length of the identifier present in a buffer pointed by %rcx
+# return value in %rax
+guess_id_len:
+  xorq %rax, %rax
+guess_loop:
+  # is end of buffer
   cmpb $0, (%rcx, %rax, 1)
-  je endcmp
-  cmpb $0, (%rbx, %rax, 1)
-  je endcmp
+  je end_guess
   
-  # if buf[%rax] != other[%rax]
-  movb (%rbx, %rax, 1), %dxl
-  cmpb %dxl, (%rcx, %rax, 1)
-  jne endcmp
-
+  cmpb $'A', (%rcx, %rax, 1)
+  jl  end_guess
+  cmpb $'z', (%rcx, %rax, 1)
+  ja  end_guess
+  cmpb $'a', (%rcx, %rax, 1)
+  jl  verify_guess_gap
+  
+  jmp next_guess
+verify_guess_gap:
+  cmpb $'Z', (%rcx, %rax, 1)
+  ja  end_guess
+next_guess:
   inc %rax
-  jmp cmploop
-endcmp:
+  jmp guess_loop
+end_guess:
   ret
+
+# hash the string at %rcx with the length in %rdi
+# uses FNV-1a hash algorithm
+# https://en.wikipedia.org/wiki/Fowler%E2%80%93Noll%E2%80%93Vo_hash_function
+FNV_offset_biasis = 0xcbf29ce484222325
+FNV_prime         = 0x00000100000001b3
+fnv_1a_hash:
+  # %rax is the hash
+  movq $FNV_offset_biasis, %rax
+  xorq %r11, %r11
+hash_loop:
+  cmpq %rdi, %r11
+  jge hash_finish
   
+  # xor step
+  xorq %rbx, %rbx
+  movb (%rcx, %r11, 1), %bxl
+  xorq %rbx, %rax
+  
+  # mul step
+  movq $FNV_prime, %rdx
+  mulq %rdx
+
+  inc %r11 
+  jmp hash_loop
+hash_finish:
+  ret
+
 .section .bss
 
 lexer_read_ptr: .quad 0
@@ -195,13 +234,26 @@ buf:    .skip bufcap + 1
 
 acc: .quad 0
 
+// -- TOKENS --
 TOKEN_INVALID = -1
 TOKEN_EOF     = 0 # end of file
 TOKEN_NUM     = 1 # number : val;
 TOKEN_OP      = 2 # op character : val;
-TOKEN_KW_BASE = 3
+TOKEN_ID      = 3 # val == hash
 
-valcap = 512
+# -- KEYWORDS --
+TOKEN_KW_BASE = 4
+TOKEN_ALLOC   = TOKEN_KW_BASE + 0
+TOKEN_DROP    = TOKEN_KW_BASE + 1
+TOKEN_LOOP    = TOKEN_KW_BASE + 2
+TOKEN_IF      = TOKEN_KW_BASE + 3
+TOKEN_END     = TOKEN_KW_BASE + 4
+TOKEN_BYTE    = TOKEN_KW_BASE + 5
+TOKEN_WORD    = TOKEN_KW_BASE + 6
+TOKEN_DOUBLE  = TOKEN_KW_BASE + 7
+TOKEN_QUAD    = TOKEN_KW_BASE + 8
+
+valcap = 8
 sizeof_token = 2 + valcap
 
 curr_token:
@@ -209,24 +261,14 @@ token_type: .word 0
 valbuf:     .skip valcap
 
 .section .rodata
-keywords:
-  .ascii "alloc\0\0\0"
-  .ascii "drop\0\0\0\0"
-  .ascii "loop\0\0\0\0"
-  .ascii "if\0\0\0\0\0\0"
-  .ascii "end\0\0\0\0\0"
-  .ascii "byte\0\0\0\0"
-  .ascii "word\0\0\0\0"
-  .ascii "double\0"
-  .ascii "quad\0\0\0\0"
-numkw = (. - keywords) / 8
-keywords_len:
-  .quad 5
-  .quad 4
-  .quad 4
-  .quad 2
-  .quad 3
-  .quad 4
-  .quad 4
-  .quad 7
-  .quad 4
+keywords_hashes:
+  .quad 0x69cf93bb73bb6a16 # alloc
+  .quad 0xf1a2a766dcd55bac # drop
+  .quad 0xcdece4ad70d57deb # loop
+  .quad 0x08b73007b55c3e26 # if
+  .quad 0xc2f00318f053500a # end
+  .quad 0x6828a99c1e3216ff # byte
+  .quad 0x7058fcf636683f3d # word
+  .quad 0xa0880a9ce131dea8 # double
+  .quad 0x1e098107b28689ce # quad
+numkw = (. - keywords_hashes) / 8
