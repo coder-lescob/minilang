@@ -234,7 +234,7 @@ buf:    .skip bufcap + 1
 
 acc: .quad 0
 
-// -- TOKENS --
+# -- TOKENS --
 TOKEN_INVALID = -1
 TOKEN_EOF     = 0 # end of file
 TOKEN_NUM     = 1 # number : val;

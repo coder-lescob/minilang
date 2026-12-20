@@ -4,7 +4,7 @@
 
 - [x] extract numbers and operators tokens from input stream
 - [x] extract the keywords tokens from input stream
-- [ ] add identifiers tokens
+- [x] add identifiers tokens
 - [ ] parse and emit arithmetics
 - [ ] allocating and drop variables
 - [ ] make variables be usable in arithmetic (just bytes for now)
