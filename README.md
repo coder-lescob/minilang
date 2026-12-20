@@ -30,7 +30,6 @@ alloc x: 8 y: 8
   word y@0 = 0xFF00 // set the lowest word of y to 0xFF00
   quad y@0 = y@0 | (x@0 + 6) // y is set to 00 00 00 00 00 00 FF 0b
   ptr  y@0 = x // now y is a pointer to x
-  ptr  y   = x // now y shadows x and the variable called y before is lost.
 drop
 ```
 
