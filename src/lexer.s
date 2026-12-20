@@ -214,9 +214,19 @@ keywords:
   .ascii "drop\0\0\0\0"
   .ascii "loop\0\0\0\0"
   .ascii "if\0\0\0\0\0\0"
+  .ascii "end\0\0\0\0\0"
+  .ascii "byte\0\0\0\0"
+  .ascii "word\0\0\0\0"
+  .ascii "double\0"
+  .ascii "quad\0\0\0\0"
 numkw = (. - keywords) / 8
 keywords_len:
   .quad 5
   .quad 4
   .quad 4
   .quad 2
+  .quad 3
+  .quad 4
+  .quad 4
+  .quad 7
+  .quad 4
