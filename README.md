@@ -1,6 +1,19 @@
 # A mini programming Language
 
-`minilang` is a mini programming language which is low level and unsafe. 
+`minilang` is a mini programming language which is low level and unsafe.
+
+- [x] extract numbers and operators tokens from input stream
+- [x] extract the keywords tokens from input stream
+- [ ] add identifiers tokens
+- [ ] parse and emit arithmetics
+- [ ] allocating and drop variables
+- [ ] make variables be usable in arithmetic (just bytes for now)
+- [ ] implement all kind of arithmetic pointer arithmetic, quad, etc...
+- [ ] implement if statements
+- [ ] implement loops
+- [ ] Turing completeness
+- [ ] implement functions
+- [ ] add some kind of macro system
 
 ---
 
