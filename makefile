@@ -28,8 +28,12 @@ run: clean build
 debug: clean build
 	@$(DBG) --args $(TARGET) $(ARGS)
 
-test:
+watch:
 	@watch -n0.5 xxd -g10 -c10 "tests/$(TEST).mlg.res"
+
+test: clean build
+	@$(TARGET) $(ARGS) < "tests/$(TEST).mlg" > "tests/$(TEST).mlg.res"
+	@xxd -g10 -c10 "tests/$(TEST).mlg.res"
 
 clean:
 	@rm -r $(BUILD)
