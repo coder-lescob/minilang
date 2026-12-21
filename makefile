@@ -22,11 +22,14 @@ build: $(OBJS)
 	@echo AS $(TARGET) $(LOG)
 	@$(LD) $(OBJS) -o $(TARGET)
 
-run: build
+run: clean build
 	@$(TARGET) $(ARGS)
 
 debug: clean build
 	@$(DBG) --args $(TARGET) $(ARGS)
+
+test:
+	@watch -n0.5 xxd -g10 -c10 "tests/$(TEST).mlg.res"
 
 clean:
 	@rm -r $(BUILD)

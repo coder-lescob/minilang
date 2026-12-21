@@ -19,7 +19,7 @@ loop:
   mov $1, %rax
   mov $1, %rdi
   lea token_type(%rip), %rsi
-  mov $2, %rdx
+  mov $sizeof_token, %rdx
   syscall
 
   jmp loop

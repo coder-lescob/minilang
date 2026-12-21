@@ -14,6 +14,7 @@
 - [ ] Turing completeness
 - [ ] implement functions
 - [ ] add some kind of macro system
+- [ ] self hosting
 
 ---
 

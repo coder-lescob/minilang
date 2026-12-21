@@ -26,8 +26,9 @@ print_buf:
 # input %rax, current index
 # output %rax, next index
 next_token:
-  # set token type to invalid
+  # set token type to invalid and set the valbuf to 0
   movw $TOKEN_INVALID, token_type(%rip)
+  movq $0, valbuf(%rip)
   
   # if buflen > idx : do not fetch
   mov lexer_read_ptr(%rip), %rax
@@ -67,11 +68,13 @@ no_fetch1:
 
   jmp end
 not_num:
+  # blank chars
   cmpb $'\n', (%rcx)
   je skip_char
   cmpb $' ', (%rcx)
   je skip_char
-
+  
+  # operators
   cmpb $'+', (%rcx)
   je next_op
   cmpb $'-', (%rcx)
@@ -80,9 +83,21 @@ not_num:
   je next_op
   cmpb $'/', (%rcx)
   je next_op
+  cmpb $'&', (%rcx)
+  je next_op
+  cmpb $'|', (%rcx)
+  je next_op
+  cmpb $':', (%rcx)
+  je next_op
+  cmpb $'@', (%rcx)
+  je next_op
+  cmpb $'=', (%rcx)
+  je next_op
   
   # identifier or keyword
   call guess_id_len
+  cmp $0, %rax
+  je  end
   mov %rax, %rdi
 
   # move the read_ptr
@@ -121,7 +136,7 @@ not_kw:
   jmp end
 next_op:
   movw $TOKEN_OP, token_type(%rip)
-  movb (%rcx, %rax, 1), %cxl
+  movb (%rcx), %cxl
   movb %cxl, valbuf(%rip)
   incq lexer_read_ptr(%rip)
   jmp end
@@ -197,7 +212,7 @@ end_guess:
   ret
 
 # hash the string at %rcx with the length in %rdi
-# uses FNV-1a hash algorithm
+# uses FNV-1a hash algorithm (64 bits)
 # https://en.wikipedia.org/wiki/Fowler%E2%80%93Noll%E2%80%93Vo_hash_function
 FNV_offset_biasis = 0xcbf29ce484222325
 FNV_prime         = 0x00000100000001b3
