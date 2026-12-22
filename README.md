@@ -5,7 +5,8 @@
 - [x] extract numbers and operators tokens from input stream
 - [x] extract the keywords tokens from input stream
 - [x] add identifiers tokens
-- [ ] parse and emit arithmetics
+- [x] parse arithmetic
+- [ ] emit arithmetic
 - [ ] allocating and drop variables
 - [ ] make variables be usable in arithmetic (just bytes for now)
 - [ ] implement all kind of arithmetic pointer arithmetic, quad, etc...
@@ -43,7 +44,7 @@ alloc x: 8 y: 8
   byte x@0 = 5 // lowest byte is set to 5
   word y@0 = 0xFF00 // set the lowest word of y to 0xFF00
   quad y@0 = y@0 | (x@0 + 6) // y is set to 00 00 00 00 00 00 FF 0b
-  ptr  y@0 = x // now y is a pointer to x
+  ptr  y@0 = x@0 // now y is a pointer to the 1st byte of x
 drop
 ```
 
@@ -88,7 +89,7 @@ That's it. Well not exactly the language support inline assembly starting with `
 
 ```mini
 alloc x: 8
-  asm movq $0, x // x acts like the address of x, equivalent to `quad x@0 = 0`
+  asm movq $0, x@0 // x@0 is pointing towards the 1st byte of x, equivalent to `quad x@0 = 0`
 drop
 ```
 

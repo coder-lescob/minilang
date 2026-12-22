@@ -210,7 +210,6 @@ flush_loop:
 
   jmp flush_loop
 end_flush_loop:
-
   ret
 
 .section .bss
@@ -226,6 +225,4 @@ out_stack_ptr:  .quad 0
 tmp_token:
 tmp_toktyp: .word 0
 tmp_valbuf: .quad 0
-
-.section .rodata
 .endif
