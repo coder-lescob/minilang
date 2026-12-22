@@ -1,3 +1,6 @@
+.ifndef LEXER
+LEXER = 1
+
 .section .text
 read_buf:
   # read stdin
@@ -70,7 +73,7 @@ no_fetch1:
 not_num:
   # blank chars
   cmpb $'\n', (%rcx)
-  je skip_char
+  je emit_eol
   cmpb $' ', (%rcx)
   je skip_char
   
@@ -146,6 +149,10 @@ next_op:
   jmp end
 emit_eof:
   movw $TOKEN_EOF, token_type(%rip)
+  jmp end
+emit_eol:
+  movw $TOKEN_EOL, token_type(%rip)
+  incq lexer_read_ptr(%rip)
   jmp end
 skip_char:
   incq lexer_read_ptr(%rip)
@@ -258,10 +265,11 @@ TOKEN_INVALID = -1
 TOKEN_EOF     = 0 # end of file
 TOKEN_NUM     = 1 # number : val;
 TOKEN_OP      = 2 # op character : val;
-TOKEN_ID      = 3 # val == hash
+TOKEN_EOL     = 3
+TOKEN_ID      = 4 # val == hash;
 
 # -- KEYWORDS --
-TOKEN_KW_BASE = 4
+TOKEN_KW_BASE = 5
 TOKEN_ALLOC   = TOKEN_KW_BASE + 0
 TOKEN_DROP    = TOKEN_KW_BASE + 1
 TOKEN_LOOP    = TOKEN_KW_BASE + 2
@@ -291,3 +299,4 @@ keywords_hashes:
   .quad 0xa0880a9ce131dea8 # double
   .quad 0x1e098107b28689ce # quad
 numkw = (. - keywords_hashes) / 8
+.endif
