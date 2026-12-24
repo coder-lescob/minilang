@@ -1,6 +1,7 @@
 .global _start # entry point: _start
 .include "src/lexer.s"
 .include "src/expr.s"
+.include "src/genexpr.s"
 
 .section .text
 _start:
@@ -27,13 +28,7 @@ _start:
 
   jmp loop
 end_loop: */
-  mov $1, %rax
-  mov $1, %rdi
-  lea out_stack(%rip), %rsi
-  mov out_stack_ptr(%rip), %rdx
-  lea out_stack(%rip), %r10
-  sub %r10, %rdx
-  syscall
+  call naive_expr_codegen
 
   # exit the program with code 0
   mov $0x3c, %rax

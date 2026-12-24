@@ -107,7 +107,6 @@ cmp_precedence:
   
   # subtract them
   subq %rdi, %rax
-
   ret
 
 # parse expression from infix to postfix (RPN)
