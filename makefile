@@ -3,6 +3,10 @@ LD := ld
 DBG := gdb
 
 FLAGS := -g
+LDFLAGS := 
+ifdef STRIP
+LDFLAGS += -s
+endif
 
 SRC    := src
 BUILD  := build
@@ -18,20 +22,24 @@ $(BUILD)/%.o: %.s
 	@echo AS $@ $(LOG)
 	@$(AS) $(FLAGS) $< -o $@
 
-build: $(OBJS)
+build: clean $(OBJS)
 	@echo AS $(TARGET) $(LOG)
-	@$(LD) $(OBJS) -o $(TARGET)
+	@$(LD) $(LDFLAGS) $(OBJS) -o $(TARGET)
 
-run: clean build
+run: build
 	@$(TARGET) $(ARGS)
 
-debug: clean build
+debug: build
+ifdef STRIP
+	@echo "FATAL ERROR: no debug info present when stripping"
+else
 	@$(DBG) --args $(TARGET) $(ARGS)
+endif
 
 watch:
 	@watch -n0.5 xxd -g10 -c10 "tests/$(TEST).mlg.res"
 
-test: clean build
+test: build
 	@$(TARGET) $(ARGS) < "tests/$(TEST).mlg" > "tests/$(TEST).mlg.res"
 	@xxd -g10 -c10 "tests/$(TEST).mlg.res"
 
