@@ -44,12 +44,12 @@ naive_expr_num:
 naive_expr_op:
   # pop %rax
   call emit_pop
-  call emit_acc
+  call emit_d_reg
   call emit_newline
 
   # pop %rdx
   call emit_pop
-  call emit_d_reg
+  call emit_acc
   call emit_newline
 
   # do the operation;
@@ -92,10 +92,21 @@ naive_expr_op_not_minus:
 naive_expr_op_not_mul:
   cmpq $'/', 2(%r10)
   jne end_naive_expr_op
-
-  # idiv %rdx
-  call emit_div
+  
+  # movq %rdx, %rcx
+  call emit_mov
   call emit_d_reg
+  call emit_comma
+  call emit_c_reg
+  call emit_newline
+
+  # cqto
+  call emit_cqto
+  call emit_newline
+
+  # idiv %rcx
+  call emit_div
+  call emit_c_reg
   call emit_newline 
 end_naive_expr_op:
   
@@ -146,6 +157,16 @@ emit_mul:
 
 emit_div:
   leaq instr_div(%rip), %rsi
+  call emit_instruction
+  ret
+
+emit_xor:
+  leaq instr_xor(%rip), %rsi
+  call emit_instruction
+  ret
+
+emit_cqto:
+  leaq instr_cqto(%rip), %rsi
   call emit_instruction
   ret
 
@@ -206,6 +227,14 @@ emit_d_reg:
   syscall
   ret
 
+emit_c_reg:
+  mov $1, %rax
+  mov $1, %rdi
+  lea c_register(%rip), %rsi
+  mov $4, %rdx
+  syscall
+  ret
+
 emit_newline:
   mov $1, %rax
   mov $1, %rdi
@@ -232,7 +261,9 @@ instr_mov:  .ascii "  mov  "
 instr_add:  .ascii "  add  "
 instr_sub:  .ascii "  sub  "
 instr_mul:  .ascii "  imul "
-instr_div:  .ascii "  div  "
+instr_div:  .ascii "  idiv "
+instr_xor:  .ascii "  xor  "
+instr_cqto: .ascii "  cqto "
 nl:         .ascii "\n"
 comma:      .ascii ","
 
@@ -247,6 +278,12 @@ d_register:
   .ascii "%edx"
   .ascii "%dx "
   .ascii "%dxl"
+
+c_register:
+  .ascii "%rcx"
+  .ascii "%ecx"
+  .ascii "%cx "
+  .ascii "%cxl"
 
 heximmprefix: .ascii "$0x"
 hexprefix: .ascii "0x"
