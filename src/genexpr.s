@@ -1,25 +1,59 @@
 .ifndef GENEXPR
 GENEXPR = 1
+
+.include "src/lexer.s"
+.include "src/expr.s"
+
 .section .text
 
 # generate machine code to evaluate the RPN notation, 
 # result targets %rax for now
+# algorithm:
+# Consume next token
+# - if it is a number followed by a number or nothing:
+#    allocate memory from the pool and move there the number
+# - if it is a number followed by an operator:
+#    consume the operator
+#    do the operation on the last allocated memory from the pool
+# - if it is an operator:
+#    do the operation on the two last allocated memory from the pool (OLDEST = OLDEST <op> NEWEST)
+#    deallocate the one that does not store the result from the pool (deallocated NEWEST)
 expr_codegen:
+  # the pool is represented as a single number: the number of allocated registers 
+  # because that's all that's needed, you can allocate a register by just incrementing it.
   call reset_pool
-  
-  xorq %rax, %rax
-  movq $ARITHMETIC_32, arithmetic_kind(%rip)
-loop:
-  cmpq $20, %rax
-  je end_loop
-  
-  pushq %rax
-  call display_mem
-  popq %rax
 
-  incq %rax
-  jmp loop
-end_loop:
+  leaq out_stack(%rip), %r10
+expr_codegen_loop:
+  cmpq %r10, out_stack_ptr(%rip)
+  je end_expr_codegen_loop
+  
+  cmpq $TOKEN_NUM, (%r10)
+  jne codegen_maybe_op
+
+  cmpq $TOKEN_NUM, sizeof_token(%rip)
+  jne .L0
+  
+# TODO: allocate register from the pool and move there the number
+
+  jmp continue_expr_codegen_loop
+.L0:
+  cmpq $TOKEN_OP, sizeof_token(%rip)
+  jne end_expr_codegen_loop
+
+# TODO: consume the operator then do operation on latest allocated register
+  
+  jmp continue_expr_codegen_loop
+codegen_maybe_op:
+  cmpq $TOKEN_OP, (%r10)
+  jne end_expr_codegen_loop
+
+# TODO: generate OLDEST = OLDEST <op> NEWEST; deallocate NEWEST
+
+continue_expr_codegen_loop:
+  addq $sizeof_token, %r10
+  jmp expr_codegen_loop
+end_expr_codegen_loop:
 
   ret
 
@@ -28,19 +62,27 @@ alloc_to_pool:
   incq mem_pool(%rip)
   ret
 
+dealloc_from_pool:
+  decq mem_pool(%rip)
+  movq mem_pool(%rip), %rax
+  ret
+
+get_last_allocated:
+  movq mem_pool(%rip), %rax
+  decq %rax
+  ret
+
 reset_pool:
   movq $0, mem_pool(%rip)
   ret
 
 display_mem:
-  cmpq $0, %rax
-  jl invalid_mem
 
   cmpb $ARITHMETIC_8, arithmetic_kind(%rip)
   jne display_mem_not_byte
 
   cmpq $NUM_REG8, %rax
-  jl   display_reg8
+  jb   display_reg8
   
   subq $NUM_REG8, %rax
   negq %rax
@@ -54,7 +96,7 @@ display_reg8:
 display_mem_not_byte:
   
   cmpq $NUM_REG, %rax
-  jl   display_reg
+  jb   display_reg
   
   subq $NUM_REG, %rax
   movb arithmetic_kind(%rip), %cl

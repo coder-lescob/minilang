@@ -103,3 +103,4 @@ Congrats you learned a programming language.
 ## contributions
 
 This is an educational project **only** as such any use of AI is banned of use in the `minilang compiler` however nothing is stopping you from writing programs in `minilang` with AI which is up to you, but seriously it's not serious enough to do that kind of stuff.
+
