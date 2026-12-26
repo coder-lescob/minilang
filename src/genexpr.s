@@ -6,10 +6,21 @@ GENEXPR = 1
 # result targets %rax for now
 expr_codegen:
   call reset_pool
-
+  
+  xorq %rax, %rax
   movq $ARITHMETIC_32, arithmetic_kind(%rip)
-  movq $0, %rax
+loop:
+  cmpq $20, %rax
+  je end_loop
+  
+  pushq %rax
   call display_mem
+  popq %rax
+
+  incq %rax
+  jmp loop
+end_loop:
+
   ret
 
 alloc_to_pool:
@@ -31,8 +42,9 @@ display_mem:
   cmpq $NUM_REG8, %rax
   jl   display_reg8
   
-  # TODO: display a memory address
-  int3
+  subq $NUM_REG8, %rax
+  negq %rax
+  call print_offset_ahead_rsp
 
   ret
 display_reg8:
@@ -44,27 +56,30 @@ display_mem_not_byte:
   cmpq $NUM_REG, %rax
   jl   display_reg
   
-  # TODO: display a memory address
-  int3
+  subq $NUM_REG, %rax
+  movb arithmetic_kind(%rip), %cl
+  salq %cl, %rax
+  negq %rax
+  call print_offset_ahead_rsp
 
   ret
 display_reg:
   
-  cmpq $ARITHMETIC_16, arithmetic_kind(%rip)
+  cmpb $ARITHMETIC_16, arithmetic_kind(%rip)
   jne not_arith16
   
   call print_reg16
 
   ret
 not_arith16:
-  cmpq $ARITHMETIC_32, arithmetic_kind(%rip)
+  cmpb $ARITHMETIC_32, arithmetic_kind(%rip)
   jne not_arith32
   
   call print_reg32
 
   ret
 not_arith32:
-  cmpq $ARITHMETIC_64, arithmetic_kind(%rip)
+  cmpb $ARITHMETIC_64, arithmetic_kind(%rip)
   jne unknown_arithm
 
   call print_reg64
@@ -113,12 +128,72 @@ print_reg8:
   syscall
   ret
 
+# amount ahead in %rsp
+print_offset_ahead_rsp:
+  # print offset as hexadecimal
+  call print_hex
+
+  # prints the suffix
+  movq $1, %rax
+  movq $1, %rsi
+  leaq stack_ptr_relative_suffix(%rip), %rsi
+  movq $6, %rdx
+  syscall
+
+  ret
+
+print_hex:
+  # save the number in the stack
+  push %rax
+
+  # write prefix
+  mov $1, %rax
+  mov $1, %rdi
+  lea hex_prefix(%rip), %rsi
+  mov $2, %rdx
+  syscall
+  
+  # r10 is the index of the highest 4 bit value
+  movq $60, %r10
+hexloop:
+  cmpq $0, %r10
+  jl end_hexloop
+  
+  movq (%rsp), %r11
+
+  # shift amount by the amount needed
+  movq %r10, %rcx
+  sarq %cl, %r11
+  andq $0x0F, %r11
+  
+  # move the shift amount to ram
+  leaq hexmap(%rip), %rcx
+  movb (%rcx, %r11, 1), %cl
+  movb %cl, hex_char(%rip)
+
+  # write it out
+  mov $1, %rax
+  mov $1, %rdi
+  lea hex_char(%rip), %rsi
+  mov $1, %rdx
+  syscall
+
+  subq $4, %r10
+  jmp hexloop
+end_hexloop:
+  pop %rax
+  ret
+
 .section .bss
 
 mem_pool:        .quad 0
 arithmetic_kind: .byte 0
 
+hex_char: .byte 0
+
 .section .rodata
+
+hex_prefix: .ascii "0x"
 
 ARITHMETIC_8  = 0
 ARITHMETIC_16 = 1
@@ -182,5 +257,10 @@ registers8:
   .ascii "%r11b   "
 
 NUM_REG8 = (. - registers8) / REGISTER_STRLEN
+
+stack_ptr_relative_suffix:
+  .ascii "(%rsp)"
+
+hexmap: .ascii "0123456789ABCDEF"
 
 .endif
