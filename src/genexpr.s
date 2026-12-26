@@ -1,6 +1,7 @@
 .ifndef GENEXPR
 GENEXPR = 1
 
+.include "src/instructions.s"
 .include "src/lexer.s"
 .include "src/expr.s"
 
@@ -22,35 +23,56 @@ expr_codegen:
   # the pool is represented as a single number: the number of allocated registers 
   # because that's all that's needed, you can allocate a register by just incrementing it.
   call reset_pool
+  
 
+  movb $ARITHMETIC_32, arithmetic_kind(%rip)
   leaq out_stack(%rip), %r10
 expr_codegen_loop:
   cmpq %r10, out_stack_ptr(%rip)
   je end_expr_codegen_loop
-  
-  cmpq $TOKEN_NUM, (%r10)
+
+  pushq %r10
+  cmpw $TOKEN_NUM, (%r10)
   jne codegen_maybe_op
 
-  cmpq $TOKEN_NUM, sizeof_token(%rip)
+  cmpw $TOKEN_NUM, sizeof_token(%r10)
   jne .L0
   
-# TODO: allocate register from the pool and move there the number
-
+  # allocate to the pool
+  call alloc_to_pool
+  
+  # emits a move num.
+  movq 2(%r10), %rdi
+  call instruction_move_num
+  
   jmp continue_expr_codegen_loop
 .L0:
-  cmpq $TOKEN_OP, sizeof_token(%rip)
+  cmpw $TOKEN_OP, sizeof_token(%r10)
   jne end_expr_codegen_loop
 
-# TODO: consume the operator then do operation on latest allocated register
+  # emits an op with num
+  call get_last_allocated
+  movq 2(%r10), %rdi
+  movb (sizeof_token + 2)(%r10), %dl
+  call instruction_op_num
+
+  # consume operator
+  addq $sizeof_token, (%rsp)
   
   jmp continue_expr_codegen_loop
 codegen_maybe_op:
-  cmpq $TOKEN_OP, (%r10)
+  cmpw $TOKEN_OP, (%r10)
   jne end_expr_codegen_loop
 
-# TODO: generate OLDEST = OLDEST <op> NEWEST; deallocate NEWEST
+  # OLDEST = OLDEST <op> NEWEST; deallocate NEWEST
+  call dealloc_from_pool
+  movq %rax, %rdi
+  call get_last_allocated
+  movb 2(%r10), %dl
+  call emit_op_reg_reg
 
 continue_expr_codegen_loop:
+  popq %r10
   addq $sizeof_token, %r10
   jmp expr_codegen_loop
 end_expr_codegen_loop:
@@ -76,156 +98,6 @@ reset_pool:
   movq $0, mem_pool(%rip)
   ret
 
-display_mem:
-
-  cmpb $ARITHMETIC_8, arithmetic_kind(%rip)
-  jne display_mem_not_byte
-
-  cmpq $NUM_REG8, %rax
-  jb   display_reg8
-  
-  subq $NUM_REG8, %rax
-  negq %rax
-  call print_offset_ahead_rsp
-
-  ret
-display_reg8:
-
-  call print_reg8
-  ret
-display_mem_not_byte:
-  
-  cmpq $NUM_REG, %rax
-  jb   display_reg
-  
-  subq $NUM_REG, %rax
-  movb arithmetic_kind(%rip), %cl
-  salq %cl, %rax
-  negq %rax
-  call print_offset_ahead_rsp
-
-  ret
-display_reg:
-  
-  cmpb $ARITHMETIC_16, arithmetic_kind(%rip)
-  jne not_arith16
-  
-  call print_reg16
-
-  ret
-not_arith16:
-  cmpb $ARITHMETIC_32, arithmetic_kind(%rip)
-  jne not_arith32
-  
-  call print_reg32
-
-  ret
-not_arith32:
-  cmpb $ARITHMETIC_64, arithmetic_kind(%rip)
-  jne unknown_arithm
-
-  call print_reg64
-
-  ret
-unknown_arithm:
-  int3 # unknown arithmetic kind
-  ret
-invalid_mem:
-  int3 # invalid memory from the pool
-  ret
-
-print_reg64:
-  leaq registers64(%rip), %rsi
-  leaq (%rsi, %rax, 8), %rsi
-  movq $1, %rax
-  movq $1, %rdi
-  movq $REGISTER_STRLEN, %rdx
-  syscall
-  ret
-
-print_reg32:
-  leaq registers32(%rip), %rsi
-  leaq (%rsi, %rax, 8), %rsi
-  movq $1, %rax
-  movq $1, %rdi
-  movq $REGISTER_STRLEN, %rdx
-  syscall
-  ret
-
-print_reg16:
-  leaq registers16(%rip), %rsi
-  leaq (%rsi, %rax, 8), %rsi
-  movq $1, %rax
-  movq $1, %rdi
-  movq $REGISTER_STRLEN, %rdx
-  syscall
-  ret
-
-print_reg8:
-  leaq registers8(%rip), %rsi
-  leaq (%rsi, %rax, 8), %rsi
-  movq $1, %rax
-  movq $1, %rdi
-  movq $REGISTER_STRLEN, %rdx
-  syscall
-  ret
-
-# amount ahead in %rsp
-print_offset_ahead_rsp:
-  # print offset as hexadecimal
-  call print_hex
-
-  # prints the suffix
-  movq $1, %rax
-  movq $1, %rsi
-  leaq stack_ptr_relative_suffix(%rip), %rsi
-  movq $6, %rdx
-  syscall
-
-  ret
-
-print_hex:
-  # save the number in the stack
-  push %rax
-
-  # write prefix
-  mov $1, %rax
-  mov $1, %rdi
-  lea hex_prefix(%rip), %rsi
-  mov $2, %rdx
-  syscall
-  
-  # r10 is the index of the highest 4 bit value
-  movq $60, %r10
-hexloop:
-  cmpq $0, %r10
-  jl end_hexloop
-  
-  movq (%rsp), %r11
-
-  # shift amount by the amount needed
-  movq %r10, %rcx
-  sarq %cl, %r11
-  andq $0x0F, %r11
-  
-  # move the shift amount to ram
-  leaq hexmap(%rip), %rcx
-  movb (%rcx, %r11, 1), %cl
-  movb %cl, hex_char(%rip)
-
-  # write it out
-  mov $1, %rax
-  mov $1, %rdi
-  lea hex_char(%rip), %rsi
-  mov $1, %rdx
-  syscall
-
-  subq $4, %r10
-  jmp hexloop
-end_hexloop:
-  pop %rax
-  ret
-
 .section .bss
 
 mem_pool:        .quad 0
@@ -241,64 +113,6 @@ ARITHMETIC_8  = 0
 ARITHMETIC_16 = 1
 ARITHMETIC_32 = 2
 ARITHMETIC_64 = 3
-
-REGISTER_STRLEN = 8
-
-registers64:
-  .ascii "%rax    "
-  .ascii "%rbx    "
-  .ascii "%rcx    "
-  .ascii "%rdx    "
-  .ascii "%rsi    "
-  .ascii "%rdi    "
-  .ascii "%r8     "
-  .ascii "%r9     "
-  .ascii "%r10    "
-  .ascii "%r11    "
-
-NUM_REG = (. - registers64) / REGISTER_STRLEN
-
-registers32:
-  .ascii "%eax    "
-  .ascii "%ebx    "
-  .ascii "%ecx    "
-  .ascii "%edx    "
-  .ascii "%esi    "
-  .ascii "%edi    "
-  .ascii "%r8d    "
-  .ascii "%r9d    "
-  .ascii "%r10d   "
-  .ascii "%r11d   "
-
-registers16:
-  .ascii "%ax     "
-  .ascii "%bx     "
-  .ascii "%cx     "
-  .ascii "%dx     "
-  .ascii "%si     "
-  .ascii "%di     "
-  .ascii "%r8w    "
-  .ascii "%r9w    "
-  .ascii "%r10w   "
-  .ascii "%r11w   "
-
-registers8:
-  .ascii "%ah     "
-  .ascii "%al     "
-  .ascii "%bh     "
-  .ascii "%bl     "
-  .ascii "%ch     "
-  .ascii "%cl     "
-  .ascii "%dh     "
-  .ascii "%dl     "
-  .ascii "%sil    "
-  .ascii "%dil    "
-  .ascii "%r8b    "
-  .ascii "%r9b    "
-  .ascii "%r10b   "
-  .ascii "%r11b   "
-
-NUM_REG8 = (. - registers8) / REGISTER_STRLEN
 
 stack_ptr_relative_suffix:
   .ascii "(%rsp)"
