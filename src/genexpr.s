@@ -1,292 +1,186 @@
 .ifndef GENEXPR
 GENEXPR = 1
-
-.include "src/expr.s"
-
 .section .text
-# the most naive way to traduce an expression into assembly code
-naive_expr_codegen:
-  leaq out_stack(%rip), %r10
-naive_expr_loop:
-  movq out_stack_ptr(%rip), %rax
-  cmpq %rax, %r10
-  je end_naive_expr_loop
-  
-  push %r10
-  cmpw $TOKEN_NUM, (%r10)
-  je naive_expr_num
-  cmpw $TOKEN_OP, (%r10)
-  je naive_expr_op
-  
-continue_naive_expr_loop:
-  pop %r10
-  addq $sizeof_token, %r10
-  jmp naive_expr_loop
-end_naive_expr_loop:
+
+# generate machine code to evaluate the RPN notation, 
+# result targets %rax for now
+expr_codegen:
+  call reset_pool
+
+  movq $ARITHMETIC_32, arithmetic_kind(%rip)
+  movq $0, %rax
+  call display_mem
   ret
 
-naive_expr_num:
-  # mov $0xNUM, %register
-  call emit_mov
-  movq 2(%r10), %rax
-  call emit_imm
-  call emit_comma
-  call emit_acc
-  call emit_newline
+alloc_to_pool:
+  movq mem_pool(%rip), %rax
+  incq mem_pool(%rip)
+  ret
+
+reset_pool:
+  movq $0, mem_pool(%rip)
+  ret
+
+display_mem:
+  cmpq $0, %rax
+  jl invalid_mem
+
+  cmpb $ARITHMETIC_8, arithmetic_kind(%rip)
+  jne display_mem_not_byte
+
+  cmpq $NUM_REG8, %rax
+  jl   display_reg8
   
-  # push it.
-  call emit_push
-  call emit_acc
-  call emit_newline
+  # TODO: display a memory address
+  int3
 
-  jmp continue_naive_expr_loop
+  ret
+display_reg8:
 
-naive_expr_op:
-  # pop %rax
-  call emit_pop
-  call emit_d_reg
-  call emit_newline
-
-  # pop %rdx
-  call emit_pop
-  call emit_acc
-  call emit_newline
-
-  # do the operation;
-  cmpq $'+', 2(%r10)
-  jne naive_expr_op_not_plus
-
-  # addition
-  # add %rdx, %rax
-  call emit_add
-  call emit_d_reg
-  call emit_comma
-  call emit_acc
-  call emit_newline
-
-  jmp end_naive_expr_op
-naive_expr_op_not_plus:
-  cmpq $'-', 2(%r10)
-  jne naive_expr_op_not_minus
+  call print_reg8
+  ret
+display_mem_not_byte:
   
-  # sub %rdx, %rax
-  call emit_sub
-  call emit_d_reg
-  call emit_comma
-  call emit_acc
-  call emit_newline
-
-  jmp end_naive_expr_op
-naive_expr_op_not_minus:
-  cmpq $'*', 2(%r10)
-  jne naive_expr_op_not_mul
+  cmpq $NUM_REG, %rax
+  jl   display_reg
   
-  # imul %rdx, %rax
-  call emit_mul
-  call emit_d_reg
-  call emit_comma
-  call emit_acc
-  call emit_newline
+  # TODO: display a memory address
+  int3
+
+  ret
+display_reg:
   
-  jmp end_naive_expr_op
-naive_expr_op_not_mul:
-  cmpq $'/', 2(%r10)
-  jne end_naive_expr_op
+  cmpq $ARITHMETIC_16, arithmetic_kind(%rip)
+  jne not_arith16
   
-  # movq %rdx, %rcx
-  call emit_mov
-  call emit_d_reg
-  call emit_comma
-  call emit_c_reg
-  call emit_newline
+  call print_reg16
 
-  # cqto
-  call emit_cqto
-  call emit_newline
-
-  # idiv %rcx
-  call emit_div
-  call emit_c_reg
-  call emit_newline 
-end_naive_expr_op:
+  ret
+not_arith16:
+  cmpq $ARITHMETIC_32, arithmetic_kind(%rip)
+  jne not_arith32
   
-  # push %rax
-  call emit_push
-  call emit_acc
-  call emit_newline
+  call print_reg32
 
-  jmp continue_naive_expr_loop
+  ret
+not_arith32:
+  cmpq $ARITHMETIC_64, arithmetic_kind(%rip)
+  jne unknown_arithm
 
-# emit the instruction loaded in %rsi
-emit_instruction:
-  mov $1, %rax
-  mov $1, %rdi
-  mov $7, %rdx
+  call print_reg64
+
+  ret
+unknown_arithm:
+  int3 # unknown arithmetic kind
+  ret
+invalid_mem:
+  int3 # invalid memory from the pool
+  ret
+
+print_reg64:
+  leaq registers64(%rip), %rsi
+  leaq (%rsi, %rax, 8), %rsi
+  movq $1, %rax
+  movq $1, %rdi
+  movq $REGISTER_STRLEN, %rdx
   syscall
   ret
 
-emit_push:
-  leaq instr_push(%rip), %rsi
-  call emit_instruction
-  ret
-
-emit_pop:
-  leaq instr_pop(%rip), %rsi
-  call emit_instruction
-  ret
-
-emit_mov:
-  leaq instr_mov(%rip), %rsi
-  call emit_instruction
-  ret
-
-emit_add:
-  leaq instr_add(%rip), %rsi
-  call emit_instruction
-  ret
-
-emit_sub:
-  leaq instr_sub(%rip), %rsi
-  call emit_instruction
-  ret
-
-emit_mul:
-  leaq instr_mul(%rip), %rsi
-  call emit_instruction
-  ret
-
-emit_div:
-  leaq instr_div(%rip), %rsi
-  call emit_instruction
-  ret
-
-emit_xor:
-  leaq instr_xor(%rip), %rsi
-  call emit_instruction
-  ret
-
-emit_cqto:
-  leaq instr_cqto(%rip), %rsi
-  call emit_instruction
-  ret
-
-emit_imm:
-  # save the immediate
-  push %rax
-
-  # write prefix
-  mov $1, %rax
-  mov $1, %rdi
-  lea heximmprefix(%rip), %rsi
-  mov $3, %rdx
-  syscall
-  
-  # r10 is the index of the highest 4 bit value
-  movq $60, %r10
-hexloop:
-  cmpq $0, %r10
-  jl end_hexloop
-  
-  movq (%rsp), %r11
-
-  # shift amount by the amount needed
-  movq %r10, %rcx
-  sarq %cxl, %r11
-  andq $0x0F, %r11
-  
-  # move the shift amount to ram
-  movb %r11b, hex_char(%rip)
-  addb $'0', hex_char(%rip)
-
-  mov $1, %rax
-  mov $1, %rdi
-  lea hex_char(%rip), %rsi
-  mov $1, %rdx
-  syscall
-
-  subq $4, %r10
-  jmp hexloop
-end_hexloop:
-  pop %rax
-
-  ret
-
-emit_acc:
-  mov $1, %rax
-  mov $1, %rdi
-  lea accumulator_register(%rip), %rsi
-  mov $4, %rdx
+print_reg32:
+  leaq registers32(%rip), %rsi
+  leaq (%rsi, %rax, 8), %rsi
+  movq $1, %rax
+  movq $1, %rdi
+  movq $REGISTER_STRLEN, %rdx
   syscall
   ret
 
-emit_d_reg:
-  mov $1, %rax
-  mov $1, %rdi
-  lea d_register(%rip), %rsi
-  mov $4, %rdx
+print_reg16:
+  leaq registers16(%rip), %rsi
+  leaq (%rsi, %rax, 8), %rsi
+  movq $1, %rax
+  movq $1, %rdi
+  movq $REGISTER_STRLEN, %rdx
   syscall
   ret
 
-emit_c_reg:
-  mov $1, %rax
-  mov $1, %rdi
-  lea c_register(%rip), %rsi
-  mov $4, %rdx
-  syscall
-  ret
-
-emit_newline:
-  mov $1, %rax
-  mov $1, %rdi
-  lea nl(%rip), %rsi
-  mov $1, %rdx
-  syscall
-  ret
-
-emit_comma:
-  mov $1, %rax
-  mov $1, %rdi
-  lea comma(%rip), %rsi
-  mov $1, %rdx
+print_reg8:
+  leaq registers8(%rip), %rsi
+  leaq (%rsi, %rax, 8), %rsi
+  movq $1, %rax
+  movq $1, %rdi
+  movq $REGISTER_STRLEN, %rdx
   syscall
   ret
 
 .section .bss
-hex_char: .byte 0
+
+mem_pool:        .quad 0
+arithmetic_kind: .byte 0
 
 .section .rodata
-instr_push: .ascii "  push "
-instr_pop:  .ascii "  pop  "
-instr_mov:  .ascii "  mov  "
-instr_add:  .ascii "  add  "
-instr_sub:  .ascii "  sub  "
-instr_mul:  .ascii "  imul "
-instr_div:  .ascii "  idiv "
-instr_xor:  .ascii "  xor  "
-instr_cqto: .ascii "  cqto "
-nl:         .ascii "\n"
-comma:      .ascii ","
 
-accumulator_register:
-  .ascii "%rax"
-  .ascii "%eax"
-  .ascii "%ax "
-  .ascii "axl "
+ARITHMETIC_8  = 0
+ARITHMETIC_16 = 1
+ARITHMETIC_32 = 2
+ARITHMETIC_64 = 3
 
-d_register:
-  .ascii "%rdx"
-  .ascii "%edx"
-  .ascii "%dx "
-  .ascii "%dxl"
+REGISTER_STRLEN = 8
 
-c_register:
-  .ascii "%rcx"
-  .ascii "%ecx"
-  .ascii "%cx "
-  .ascii "%cxl"
+registers64:
+  .ascii "%rax    "
+  .ascii "%rbx    "
+  .ascii "%rcx    "
+  .ascii "%rdx    "
+  .ascii "%rsi    "
+  .ascii "%rdi    "
+  .ascii "%r8     "
+  .ascii "%r9     "
+  .ascii "%r10    "
+  .ascii "%r11    "
 
-heximmprefix: .ascii "$0x"
-hexprefix: .ascii "0x"
-hexmap: .ascii "0123456789ABCDEF"
+NUM_REG = (. - registers64) / REGISTER_STRLEN
+
+registers32:
+  .ascii "%eax    "
+  .ascii "%ebx    "
+  .ascii "%ecx    "
+  .ascii "%edx    "
+  .ascii "%esi    "
+  .ascii "%edi    "
+  .ascii "%r8d    "
+  .ascii "%r9d    "
+  .ascii "%r10d   "
+  .ascii "%r11d   "
+
+registers16:
+  .ascii "%ax     "
+  .ascii "%bx     "
+  .ascii "%cx     "
+  .ascii "%dx     "
+  .ascii "%si     "
+  .ascii "%di     "
+  .ascii "%r8w    "
+  .ascii "%r9w    "
+  .ascii "%r10w   "
+  .ascii "%r11w   "
+
+registers8:
+  .ascii "%ah     "
+  .ascii "%al     "
+  .ascii "%bh     "
+  .ascii "%bl     "
+  .ascii "%ch     "
+  .ascii "%cl     "
+  .ascii "%dh     "
+  .ascii "%dl     "
+  .ascii "%sil    "
+  .ascii "%dil    "
+  .ascii "%r8b    "
+  .ascii "%r9b    "
+  .ascii "%r10b   "
+  .ascii "%r11b   "
+
+NUM_REG8 = (. - registers8) / REGISTER_STRLEN
 
 .endif
