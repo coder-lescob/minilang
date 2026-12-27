@@ -24,8 +24,6 @@ expr_codegen:
   # because that's all that's needed, you can allocate a register by just incrementing it.
   call reset_pool
   
-
-  movb $ARITHMETIC_32, arithmetic_kind(%rip)
   leaq out_stack(%rip), %r10
 expr_codegen_loop:
   cmpq %r10, out_stack_ptr(%rip)
@@ -35,21 +33,9 @@ expr_codegen_loop:
   cmpw $TOKEN_NUM, (%r10)
   jne codegen_maybe_op
 
-  cmpw $TOKEN_NUM, sizeof_token(%r10)
+  cmpw $TOKEN_OP, sizeof_token(%r10)
   jne .L0
   
-  # allocate to the pool
-  call alloc_to_pool
-  
-  # emits a move num.
-  movq 2(%r10), %rdi
-  call instruction_move_num
-  
-  jmp continue_expr_codegen_loop
-.L0:
-  cmpw $TOKEN_OP, sizeof_token(%r10)
-  jne end_expr_codegen_loop
-
   # emits an op with num
   call get_last_allocated
   movq 2(%r10), %rdi
@@ -58,6 +44,16 @@ expr_codegen_loop:
 
   # consume operator
   addq $sizeof_token, (%rsp)
+
+  jmp continue_expr_codegen_loop
+.L0:
+  # after operator number or nothing, do not check...
+  # allocate to the pool
+  call alloc_to_pool
+  
+  # emits a move num.
+  movq 2(%r10), %rdi
+  call instruction_move_num
   
   jmp continue_expr_codegen_loop
 codegen_maybe_op:

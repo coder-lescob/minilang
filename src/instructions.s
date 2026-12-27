@@ -124,7 +124,9 @@ print_hex:
   syscall                                      
                                                
   # r10 is the index of the highest 4 bit value
-  movq $60, %r10                               
+  movzbq arithmetic_kind(%rip), %r10
+  leaq arithmetic_offset(%rip), %r11
+  movq (%r11, %r10, 8), %r10
 hexloop:                                       
   cmpq $0, %r10                                
   jl end_hexloop                               
@@ -232,6 +234,18 @@ print_sub_mnemonic:
 
   ret
 
+print_imul_mnemonic:
+  # print the imul mnemonic
+  movq $1, %rax
+  movq $1, %rdi
+  leaq mnemonic_imul(%rip), %rsi
+  movq $4, %rdx
+  syscall
+
+  # display the wideness extension
+  call display_extension
+  ret
+
 print_op_mnemonic:
   # print the operation's mnemonic
   cmpb $'+', %dl
@@ -248,6 +262,13 @@ print_op_mnemonic:
 
   ret
 .L2:
+  cmpb $'*', %dl
+  jne .L3
+  
+  call print_imul_mnemonic
+
+  ret
+.L3:
   int3 # NOT IMPLEMENTED YET
   ret
 
@@ -289,30 +310,39 @@ instruction_op_num:
   ret
 
 emit_op_reg_reg:
+  # print the mnemonic
   pushq %rax
   pushq %rdi
   call print_op_mnemonic
-
-  popq %rax
-  call display_mem
-
-  call print_arg_sep
-
+  
+  # display the newest mem slot
   popq %rax
   call display_mem
   
+  # display a comma
+  call print_arg_sep
+  
+  # display the oldest mem slot
+  popq %rax
+  call display_mem
+  
+  # end of instruction 
   call print_eoi
-
   ret
 
 .section .rodata
+
+arithmetic_offset:
+  .quad 4
+  .quad 12
+  .quad 28
+  .quad 60
 
 extensions: .ascii "b w l q "
 
 mnemonic_mov:  .ascii "mov"
 mnemonic_add:  .ascii "add"
 mnemonic_sub:  .ascii "sub"
-mnemonic_mul:  .ascii "mul"
 mnemonic_imul: .ascii "imul"
 mnemonic_div:  .ascii "div"
 mnemonic_idiv: .ascii "idiv"
@@ -340,6 +370,10 @@ registers64:
   .ascii "%r9     "                          
   .ascii "%r10    "                          
   .ascii "%r11    "                          
+  .ascii "%r12    "
+  .ascii "%r13    "
+  .ascii "%r14    "
+  .ascii "%r15    "
                                              
 NUM_REG = (. - registers64) / REGISTER_STRLEN
                                              
@@ -354,6 +388,10 @@ registers32:
   .ascii "%r9d    "                          
   .ascii "%r10d   "                          
   .ascii "%r11d   "                          
+  .ascii "%r12d   "
+  .ascii "%r13d   "
+  .ascii "%r14d   "
+  .ascii "%r15d   "
                                              
 registers16:                                 
   .ascii "%ax     "                          
@@ -366,6 +404,10 @@ registers16:
   .ascii "%r9w    "                          
   .ascii "%r10w   "                          
   .ascii "%r11w   "                          
+  .ascii "%r12w   "
+  .ascii "%r13w   "
+  .ascii "%r14w   "
+  .ascii "%r15w   "
                                              
 registers8:                                  
   .ascii "%ah     "                          
@@ -382,6 +424,10 @@ registers8:
   .ascii "%r9b    "                          
   .ascii "%r10b   "                          
   .ascii "%r11b   "                          
+  .ascii "%r12b   "
+  .ascii "%r13b   "
+  .ascii "%r14b   "
+  .ascii "%r15b   "
                                              
 NUM_REG8 = (. - registers8) / REGISTER_STRLEN
 

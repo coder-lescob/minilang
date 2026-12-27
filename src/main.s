@@ -28,6 +28,7 @@ _start:
 
   jmp loop
 end_loop: */
+  movb $ARITHMETIC_32, arithmetic_kind(%rip)
   call expr_codegen
 
   # exit the program with code 0
