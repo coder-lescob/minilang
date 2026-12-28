@@ -28,7 +28,8 @@ _start:
 
   jmp loop
 end_loop: */
-  call naive_expr_codegen
+  movb $ARITHMETIC_32, arithmetic_kind(%rip)
+  call expr_codegen
 
   # exit the program with code 0
   mov $0x3c, %rax

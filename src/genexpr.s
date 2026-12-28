@@ -1,292 +1,258 @@
 .ifndef GENEXPR
 GENEXPR = 1
 
+.include "src/instructions.s"
+.include "src/lexer.s"
 .include "src/expr.s"
 
 .section .text
-# the most naive way to traduce an expression into assembly code
-naive_expr_codegen:
+
+# generate machine code to evaluate the RPN notation, 
+# result targets %rax for now
+# algorithm:
+# Consume next token
+# - if it is a number followed by a number or nothing:
+#    allocate memory from the pool and move there the number
+# - if it is a number followed by an operator:
+#    consume the operator
+#    do the operation on the last allocated memory from the pool
+# - if it is an operator:
+#    do the operation on the two last allocated memory from the pool (OLDEST = OLDEST <op> NEWEST)
+#    deallocate the one that does not store the result from the pool (deallocated NEWEST)
+expr_codegen:
+  # the pool is represented as a single number: the number of allocated registers 
+  # because that's all that's needed, you can allocate a register by just incrementing it.
+  call reset_pool
+  
   leaq out_stack(%rip), %r10
-naive_expr_loop:
-  movq out_stack_ptr(%rip), %rax
-  cmpq %rax, %r10
-  je end_naive_expr_loop
-  
-  push %r10
+expr_codegen_loop:
+  cmpq %r10, out_stack_ptr(%rip)
+  je end_expr_codegen_loop
+
+  pushq %r10
   cmpw $TOKEN_NUM, (%r10)
-  je naive_expr_num
+  jne codegen_maybe_op
+
+  cmpw $TOKEN_OP, sizeof_token(%r10)
+  jne .L0
+  
+  # in X86-64 you cannot divide by a constant on it's own...
+  cmpb $'/', (sizeof_token + 2)(%r10)
+  je .L0
+  cmpb $'%', (sizeof_token + 2)(%r10)
+  je .L0
+  
+  # emits an op with num
+  call get_last_allocated
+  movq 2(%r10), %rdi
+  movb (sizeof_token + 2)(%r10), %dl
+  call emit_op_num
+
+  # consume operator
+  addq $sizeof_token, (%rsp)
+
+  jmp continue_expr_codegen_loop
+.L0:
+  # after operator number or nothing, do not check...
+  # allocate to the pool
+  call alloc_to_pool
+  
+  # emits a move num.
+  movq 2(%r10), %rdi
+  call emit_move_num
+  
+  jmp continue_expr_codegen_loop
+codegen_maybe_op:
   cmpw $TOKEN_OP, (%r10)
-  je naive_expr_op
+  jne end_expr_codegen_loop
+
+  cmpb $'/', 2(%r10)
+  je .L4
+  cmpb $'%', 2(%r10)
+  jne expr_not_div
+.L4:
+
+  # print instructions to overcome the division's X86-64 quirks
+  # get the last register allocated aka the divisor aka %NEWEST
+  call get_last_allocated
+
+  # the one before is our dividend aka %OLDEST
+  decq %rax
+  pushq %rax
+  incq %rax
+  pushq %rax
   
-continue_naive_expr_loop:
-  pop %r10
+  # since in X86-64 %A and %D are clobbered by division
+  # we must save them in two temps registers
+
+  cmpq $1, %rax # compare rax - 1 with 0 <=> compare rax with 1
+  je   .La_is_already_input_do_not_save
+
+  # mov %a, %tmp
+  call alloc_tmp_for_div
+  xorq %rdi, %rdi
+  call emit_mov_reg_reg
+.La_is_already_input_do_not_save:
+  
+  cmpq $4, mem_pool(%rip)
+  jb   .Ld_not_used_do_not_save
+
+  # mov %d, %tmp1 
+  call alloc_tmp_for_div
+  movq $3, %rdi
+  call emit_mov_reg_reg
+
+.Ld_not_used_do_not_save:
+
+  # Now the stack constains the two temp registers we used
+  # we must move our dividend to %A and empty out %D, the second can stay where is was
+  
+  # mov %OLDEST, %a
+  xorq %rax, %rax
+  movq 8(%rsp), %rdi
+  call emit_mov_reg_reg
+
+  # xor %d, %d
+  movq $3, %rax
+  movq %rax, %rdi
+  call emit_xor_reg_reg
+
+  # div %NEWEST
+  popq %rax
+  call emit_div_reg
+  
+  # the result of the divsion is inside %A and the result of the modulo inside %D
+  # move the correct one according to the operation
+  cmpb $'%', 2(%r10)
+  jne .L5
+  
+  # modulo
+  # mov %d, %OLDEST
+  movq (%rsp), %rax
+  movq $3, %rdi
+  call emit_mov_reg_reg
+
+  jmp .L6
+.L5:
+  # division
+  # mov %a, %OLDEST
+  movq (%rsp), %rax
+  xorq %rdi, %rdi
+  call emit_mov_reg_reg
+.L6:
+  
+  # now we can restore the values of %A and %D
+  # by first poping from the stack the temps
+  # then moving them in %A and %D respectively
+
+  cmpq $4, mem_pool(%rip)
+  jb   .Ld_unused_do_not_restore
+  
+  # verify if restoring would overwrite %D's true value
+  cmpq $3, (%rsp)
+  je .Ld_was_res_do_not_restore
+  
+  # mov %tmp, %d
+  call dealloc_from_pool
+  movq %rax, %rdi
+  movq $3, %rax
+  call emit_mov_reg_reg
+  
+.Ld_was_res_do_not_restore:
+.Ld_unused_do_not_restore:
+  # verify if restoring %A would overwrite result
+  cmpq $0, (%rsp)
+  je .La_was_res_do_not_restore
+  
+  # mov %tmp1, %a
+  call dealloc_from_pool
+
+  movq %rax, %rdi
+  xorq %rax, %rax
+  call emit_mov_reg_reg
+
+.La_was_res_do_not_restore:
+  # deallocate NEWEST from the pool
+  call dealloc_from_pool
+  popq %rax
+  
+  jmp continue_expr_codegen_loop
+expr_not_div:
+  # OLDEST = OLDEST <op> NEWEST; deallocate NEWEST
+  call dealloc_from_pool
+  movq %rax, %rdi
+  call get_last_allocated
+  movb 2(%r10), %dl
+  call emit_op_reg_reg
+
+continue_expr_codegen_loop:
+  popq %r10
   addq $sizeof_token, %r10
-  jmp naive_expr_loop
-end_naive_expr_loop:
+  jmp expr_codegen_loop
+end_expr_codegen_loop:
+
   ret
 
-naive_expr_num:
-  # mov $0xNUM, %register
-  call emit_mov
-  movq 2(%r10), %rax
-  call emit_imm
-  call emit_comma
-  call emit_acc
-  call emit_newline
+alloc_to_pool:
+  movq mem_pool(%rip), %rax
+  incq mem_pool(%rip)
+  ret
+
+alloc_tmp_for_div:
+  cmpq $3, mem_pool(%rip)
+  jne  .L7
   
-  # push it.
-  call emit_push
-  call emit_acc
-  call emit_newline
+  # You wanted to allocate %D ?
+  # %D is clobbered in divsion, so let me help you.
+  movb $1, mem_pool_tmp(%rip)
+  incq mem_pool(%rip)
+.L7:
+  movq mem_pool(%rip), %rax
+  incq mem_pool(%rip)
+  ret
 
-  jmp continue_naive_expr_loop
-
-naive_expr_op:
-  # pop %rax
-  call emit_pop
-  call emit_d_reg
-  call emit_newline
-
-  # pop %rdx
-  call emit_pop
-  call emit_acc
-  call emit_newline
-
-  # do the operation;
-  cmpq $'+', 2(%r10)
-  jne naive_expr_op_not_plus
-
-  # addition
-  # add %rdx, %rax
-  call emit_add
-  call emit_d_reg
-  call emit_comma
-  call emit_acc
-  call emit_newline
-
-  jmp end_naive_expr_op
-naive_expr_op_not_plus:
-  cmpq $'-', 2(%r10)
-  jne naive_expr_op_not_minus
+dealloc_from_pool:
+  decq mem_pool(%rip)
+  movq mem_pool(%rip), %rax
   
-  # sub %rdx, %rax
-  call emit_sub
-  call emit_d_reg
-  call emit_comma
-  call emit_acc
-  call emit_newline
-
-  jmp end_naive_expr_op
-naive_expr_op_not_minus:
-  cmpq $'*', 2(%r10)
-  jne naive_expr_op_not_mul
+  cmpb $0, mem_pool_tmp(%rip)
+  je .L8
+  cmpq $3, %rax
+  jne .L8
   
-  # imul %rdx, %rax
-  call emit_mul
-  call emit_d_reg
-  call emit_comma
-  call emit_acc
-  call emit_newline
-  
-  jmp end_naive_expr_op
-naive_expr_op_not_mul:
-  cmpq $'/', 2(%r10)
-  jne end_naive_expr_op
-  
-  # movq %rdx, %rcx
-  call emit_mov
-  call emit_d_reg
-  call emit_comma
-  call emit_c_reg
-  call emit_newline
-
-  # cqto
-  call emit_cqto
-  call emit_newline
-
-  # idiv %rcx
-  call emit_div
-  call emit_c_reg
-  call emit_newline 
-end_naive_expr_op:
-  
-  # push %rax
-  call emit_push
-  call emit_acc
-  call emit_newline
-
-  jmp continue_naive_expr_loop
-
-# emit the instruction loaded in %rsi
-emit_instruction:
-  mov $1, %rax
-  mov $1, %rdi
-  mov $7, %rdx
-  syscall
+  # free up %D for use
+  movb $0, mem_pool_tmp(%rip)
+  decq mem_pool(%rip)
+  decq %rax
+.L8: # all good
   ret
 
-emit_push:
-  leaq instr_push(%rip), %rsi
-  call emit_instruction
+get_last_allocated:
+  movq mem_pool(%rip), %rax
+  decq %rax
   ret
 
-emit_pop:
-  leaq instr_pop(%rip), %rsi
-  call emit_instruction
-  ret
-
-emit_mov:
-  leaq instr_mov(%rip), %rsi
-  call emit_instruction
-  ret
-
-emit_add:
-  leaq instr_add(%rip), %rsi
-  call emit_instruction
-  ret
-
-emit_sub:
-  leaq instr_sub(%rip), %rsi
-  call emit_instruction
-  ret
-
-emit_mul:
-  leaq instr_mul(%rip), %rsi
-  call emit_instruction
-  ret
-
-emit_div:
-  leaq instr_div(%rip), %rsi
-  call emit_instruction
-  ret
-
-emit_xor:
-  leaq instr_xor(%rip), %rsi
-  call emit_instruction
-  ret
-
-emit_cqto:
-  leaq instr_cqto(%rip), %rsi
-  call emit_instruction
-  ret
-
-emit_imm:
-  # save the immediate
-  push %rax
-
-  # write prefix
-  mov $1, %rax
-  mov $1, %rdi
-  lea heximmprefix(%rip), %rsi
-  mov $3, %rdx
-  syscall
-  
-  # r10 is the index of the highest 4 bit value
-  movq $60, %r10
-hexloop:
-  cmpq $0, %r10
-  jl end_hexloop
-  
-  movq (%rsp), %r11
-
-  # shift amount by the amount needed
-  movq %r10, %rcx
-  sarq %cxl, %r11
-  andq $0x0F, %r11
-  
-  # move the shift amount to ram
-  movb %r11b, hex_char(%rip)
-  addb $'0', hex_char(%rip)
-
-  mov $1, %rax
-  mov $1, %rdi
-  lea hex_char(%rip), %rsi
-  mov $1, %rdx
-  syscall
-
-  subq $4, %r10
-  jmp hexloop
-end_hexloop:
-  pop %rax
-
-  ret
-
-emit_acc:
-  mov $1, %rax
-  mov $1, %rdi
-  lea accumulator_register(%rip), %rsi
-  mov $4, %rdx
-  syscall
-  ret
-
-emit_d_reg:
-  mov $1, %rax
-  mov $1, %rdi
-  lea d_register(%rip), %rsi
-  mov $4, %rdx
-  syscall
-  ret
-
-emit_c_reg:
-  mov $1, %rax
-  mov $1, %rdi
-  lea c_register(%rip), %rsi
-  mov $4, %rdx
-  syscall
-  ret
-
-emit_newline:
-  mov $1, %rax
-  mov $1, %rdi
-  lea nl(%rip), %rsi
-  mov $1, %rdx
-  syscall
-  ret
-
-emit_comma:
-  mov $1, %rax
-  mov $1, %rdi
-  lea comma(%rip), %rsi
-  mov $1, %rdx
-  syscall
+reset_pool:
+  movb $0, mem_pool_tmp(%rip)
+  movq $0, mem_pool(%rip)
   ret
 
 .section .bss
+
+mem_pool:        .quad 0
+mem_pool_tmp:    .byte 0
+arithmetic_kind: .byte 0
+
 hex_char: .byte 0
 
 .section .rodata
-instr_push: .ascii "  push "
-instr_pop:  .ascii "  pop  "
-instr_mov:  .ascii "  mov  "
-instr_add:  .ascii "  add  "
-instr_sub:  .ascii "  sub  "
-instr_mul:  .ascii "  imul "
-instr_div:  .ascii "  idiv "
-instr_xor:  .ascii "  xor  "
-instr_cqto: .ascii "  cqto "
-nl:         .ascii "\n"
-comma:      .ascii ","
 
-accumulator_register:
-  .ascii "%rax"
-  .ascii "%eax"
-  .ascii "%ax "
-  .ascii "axl "
+ARITHMETIC_8  = 0
+ARITHMETIC_16 = 1
+ARITHMETIC_32 = 2
+ARITHMETIC_64 = 3
 
-d_register:
-  .ascii "%rdx"
-  .ascii "%edx"
-  .ascii "%dx "
-  .ascii "%dxl"
-
-c_register:
-  .ascii "%rcx"
-  .ascii "%ecx"
-  .ascii "%cx "
-  .ascii "%cxl"
-
-heximmprefix: .ascii "$0x"
-hexprefix: .ascii "0x"
-hexmap: .ascii "0123456789ABCDEF"
+stack_ptr_relative_suffix:
+  .ascii "(%rsp)"
 
 .endif
