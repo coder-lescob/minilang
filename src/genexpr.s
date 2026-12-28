@@ -36,11 +36,17 @@ expr_codegen_loop:
   cmpw $TOKEN_OP, sizeof_token(%r10)
   jne .L0
   
+  # in X86-64 you cannot divide by a constant on it's own...
+  cmpb $'/', (sizeof_token + 2)(%r10)
+  je .L0
+  cmpb $'%', (sizeof_token + 2)(%r10)
+  je .L0
+  
   # emits an op with num
   call get_last_allocated
   movq 2(%r10), %rdi
   movb (sizeof_token + 2)(%r10), %dl
-  call instruction_op_num
+  call emit_op_num
 
   # consume operator
   addq $sizeof_token, (%rsp)
@@ -53,13 +59,125 @@ expr_codegen_loop:
   
   # emits a move num.
   movq 2(%r10), %rdi
-  call instruction_move_num
+  call emit_move_num
   
   jmp continue_expr_codegen_loop
 codegen_maybe_op:
   cmpw $TOKEN_OP, (%r10)
   jne end_expr_codegen_loop
 
+  cmpb $'/', 2(%r10)
+  je .L4
+  cmpb $'%', 2(%r10)
+  jne expr_not_div
+.L4:
+
+  # print instructions to overcome the division's X86-64 quirks
+  # get the last register allocated aka the divisor aka %NEWEST
+  call get_last_allocated
+
+  # the one before is our dividend aka %OLDEST
+  decq %rax
+  pushq %rax
+  incq %rax
+  pushq %rax
+  
+  # since in X86-64 %A and %D are clobbered by division
+  # we must save them in two temps registers
+
+  cmpq $1, %rax # compare rax - 1 with 0 <=> compare rax with 1
+  je   .La_is_already_input_do_not_save
+
+  # mov %a, %tmp
+  call alloc_tmp_for_div
+  xorq %rdi, %rdi
+  call emit_mov_reg_reg
+.La_is_already_input_do_not_save:
+  
+  cmpq $4, mem_pool(%rip)
+  jb   .Ld_not_used_do_not_save
+
+  # mov %d, %tmp1 
+  call alloc_tmp_for_div
+  movq $3, %rdi
+  call emit_mov_reg_reg
+
+.Ld_not_used_do_not_save:
+
+  # Now the stack constains the two temp registers we used
+  # we must move our dividend to %A and empty out %D, the second can stay where is was
+  
+  # mov %OLDEST, %a
+  xorq %rax, %rax
+  movq 8(%rsp), %rdi
+  call emit_mov_reg_reg
+
+  # xor %d, %d
+  movq $3, %rax
+  movq %rax, %rdi
+  call emit_xor_reg_reg
+
+  # div %NEWEST
+  popq %rax
+  call emit_div_reg
+  
+  # the result of the divsion is inside %A and the result of the modulo inside %D
+  # move the correct one according to the operation
+  cmpb $'%', 2(%r10)
+  jne .L5
+  
+  # modulo
+  # mov %d, %OLDEST
+  movq (%rsp), %rax
+  movq $3, %rdi
+  call emit_mov_reg_reg
+
+  jmp .L6
+.L5:
+  # division
+  # mov %a, %OLDEST
+  movq (%rsp), %rax
+  xorq %rdi, %rdi
+  call emit_mov_reg_reg
+.L6:
+  
+  # now we can restore the values of %A and %D
+  # by first poping from the stack the temps
+  # then moving them in %A and %D respectively
+
+  cmpq $4, mem_pool(%rip)
+  jb   .Ld_unused_do_not_restore
+  
+  # verify if restoring would overwrite %D's true value
+  cmpq $3, (%rsp)
+  je .Ld_was_res_do_not_restore
+  
+  # mov %tmp, %d
+  call dealloc_from_pool
+  movq %rax, %rdi
+  movq $3, %rax
+  call emit_mov_reg_reg
+  
+.Ld_was_res_do_not_restore:
+.Ld_unused_do_not_restore:
+  # verify if restoring %A would overwrite result
+  cmpq $0, (%rsp)
+  je .La_was_res_do_not_restore
+  
+  # mov %tmp1, %a
+  call dealloc_from_pool
+
+  movq %rax, %rdi
+  xorq %rax, %rax
+  call emit_mov_reg_reg
+
+.La_was_res_do_not_restore:
+  # deallocate NEWEST from the pool
+  call dealloc_from_pool
+  popq %rax
+  
+  jmp continue_expr_codegen_loop
+expr_not_div:
   # OLDEST = OLDEST <op> NEWEST; deallocate NEWEST
   call dealloc_from_pool
   movq %rax, %rdi
@@ -80,9 +198,33 @@ alloc_to_pool:
   incq mem_pool(%rip)
   ret
 
+alloc_tmp_for_div:
+  cmpq $3, mem_pool(%rip)
+  jne  .L7
+  
+  # You wanted to allocate %D ?
+  # %D is clobbered in divsion, so let me help you.
+  movb $1, mem_pool_tmp(%rip)
+  incq mem_pool(%rip)
+.L7:
+  movq mem_pool(%rip), %rax
+  incq mem_pool(%rip)
+  ret
+
 dealloc_from_pool:
   decq mem_pool(%rip)
   movq mem_pool(%rip), %rax
+  
+  cmpb $0, mem_pool_tmp(%rip)
+  je .L8
+  cmpq $3, %rax
+  jne .L8
+  
+  # free up %D for use
+  movb $0, mem_pool_tmp(%rip)
+  decq mem_pool(%rip)
+  decq %rax
+.L8: # all good
   ret
 
 get_last_allocated:
@@ -91,19 +233,19 @@ get_last_allocated:
   ret
 
 reset_pool:
+  movb $0, mem_pool_tmp(%rip)
   movq $0, mem_pool(%rip)
   ret
 
 .section .bss
 
 mem_pool:        .quad 0
+mem_pool_tmp:    .byte 0
 arithmetic_kind: .byte 0
 
 hex_char: .byte 0
 
 .section .rodata
-
-hex_prefix: .ascii "0x"
 
 ARITHMETIC_8  = 0
 ARITHMETIC_16 = 1
@@ -112,7 +254,5 @@ ARITHMETIC_64 = 3
 
 stack_ptr_relative_suffix:
   .ascii "(%rsp)"
-
-hexmap: .ascii "0123456789ABCDEF"
 
 .endif

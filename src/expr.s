@@ -70,22 +70,24 @@ push_tmp_out:
   addq $sizeof_token, out_stack_ptr(%rip)
   ret
 
-# get the precedence for the operator in axl
+# get the precedence for the operator in al
 get_precendence:
   xor %rdx, %rdx
 
   # + and - have same precedence
-  cmpb $'+', %axl
+  cmpb $'+', %al
   je precedence_found
-  cmpb $'-', %axl
+  cmpb $'-', %al
   je precedence_found
   
   inc %rdx
 
   # * and / have the same precedence which is higher than + and -
-  cmpb $'*', %axl
+  cmpb $'*', %al
   je precedence_found
-  cmpb $'/', %axl
+  cmpb $'/', %al
+  je precedence_found
+  cmpb $'%', %al
   je precedence_found
   
   # -1 : invalid
@@ -96,7 +98,7 @@ precedence_found:
 
 cmp_precedence:
   # find precedence of curr_token
-  movb valbuf(%rip), %axl
+  movb valbuf(%rip), %al
   call get_precendence
 
   movq %rax, %rdi

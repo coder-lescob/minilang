@@ -86,6 +86,8 @@ not_num:
   je next_op
   cmpb $'/', (%rcx)
   je next_op
+  cmpb $'%', (%rcx)
+  je next_op
   cmpb $'&', (%rcx)
   je next_op
   cmpb $'|', (%rcx)

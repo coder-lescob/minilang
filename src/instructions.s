@@ -6,23 +6,6 @@ INSTRUCTIONS = 1
 .section .text
 
 display_mem:                                   
-  cmpb $ARITHMETIC_8, arithmetic_kind(%rip)    
-  jne display_mem_not_byte                     
-                                               
-  cmpq $NUM_REG8, %rax                         
-  jb   display_reg8                            
-                                               
-  subq $NUM_REG8, %rax                         
-  negq %rax                                    
-  call print_offset_ahead_rsp                  
-                                               
-  ret                                          
-display_reg8:                                  
-                                               
-  call print_reg8                              
-  ret                                          
-display_mem_not_byte:                          
-                                               
   cmpq $NUM_REG, %rax                          
   jb   display_reg                             
                                                
@@ -34,7 +17,13 @@ display_mem_not_byte:
                                                
   ret                                          
 display_reg:                                   
-                                               
+  cmpb $ARITHMETIC_8, arithmetic_kind(%rip)
+  jne not_arith8
+  
+  call print_reg8
+
+  ret
+not_arith8:
   cmpb $ARITHMETIC_16, arithmetic_kind(%rip)   
   jne not_arith16                              
                                                
@@ -57,9 +46,6 @@ not_arith32:
   ret                                          
 unknown_arithm:                                
   int3 # unknown arithmetic kind               
-  ret                                          
-invalid_mem:                                   
-  int3 # invalid memory from the pool          
   ret                                          
                                                
 print_reg64:                                   
@@ -189,8 +175,7 @@ display_extension:
   movq $1, %rax
   movq $1, %rdi
   movzbq arithmetic_kind(%rip), %rsi
-  leaq extensions(%rip), %rdx
-  leaq (%rdx, %rsi, 2), %rsi
+  leaq extensions(, %rsi, 2), %rsi
   movq $2, %rdx
   syscall
   ret
@@ -222,7 +207,7 @@ print_add_mnemonic:
   ret
 
 print_sub_mnemonic:
-  # print the add mnemonic
+  # print the sub mnemonic
   movq $1, %rax
   movq $1, %rdi
   leaq mnemonic_sub(%rip), %rsi
@@ -231,7 +216,30 @@ print_sub_mnemonic:
   
   # display the wideness extension
   call display_extension
+  ret
 
+print_xor_mnemonic:
+  # print the xor mnemonic
+  movq $1, %rax
+  movq $1, %rdi
+  leaq mnemonic_xor(%rip), %rsi
+  movq $3, %rdx
+  syscall
+  
+  # display the wideness extension
+  call display_extension
+  ret
+
+print_div_mnemonic:
+  # print the div mnemonic
+  movq $1, %rax
+  movq $1, %rdi
+  leaq mnemonic_div(%rip), %rsi
+  movq $3, %rdx
+  syscall
+  
+  # display the wideness extension
+  call display_extension
   ret
 
 print_imul_mnemonic:
@@ -272,7 +280,7 @@ print_op_mnemonic:
   int3 # NOT IMPLEMENTED YET
   ret
 
-instruction_move_num:
+emit_move_num:
   # print the mnemonic
   pushq %rax
   pushq %rdi
@@ -291,7 +299,53 @@ instruction_move_num:
   call print_eoi
   ret
 
-instruction_op_num:
+emit_mov_reg_reg:
+  # mov %regA, %regA is useless
+  cmpq %rax, %rdi
+  je .Lmov_A2A_useless
+  # print the mnemonic
+  pushq %rax
+  pushq %rdi
+  call print_mov_mnemonic
+  
+  # display the newest mem slot
+  popq %rax
+  call display_mem
+  
+  # display a comma
+  call print_arg_sep
+  
+  # display the oldest mem slot
+  popq %rax
+  call display_mem
+  
+  # end of instruction 
+  call print_eoi
+.Lmov_A2A_useless:
+  ret
+
+emit_xor_reg_reg:
+  # print the mnemonic
+  pushq %rax
+  pushq %rdi
+  call print_xor_mnemonic
+  
+  # display the newest mem slot
+  popq %rax
+  call display_mem
+  
+  # display a comma
+  call print_arg_sep
+  
+  # display the oldest mem slot
+  popq %rax
+  call display_mem
+  
+  # end of instruction 
+  call print_eoi
+  ret
+
+emit_op_num:
   # print the mnemonic
   pushq %rax
   pushq %rdi
@@ -327,6 +381,15 @@ emit_op_reg_reg:
   call display_mem
   
   # end of instruction 
+  call print_eoi
+  ret
+
+emit_div_reg:
+  pushq %rax
+  call print_div_mnemonic
+
+  popq %rax
+  call display_mem
   call print_eoi
   ret
 
@@ -410,13 +473,9 @@ registers16:
   .ascii "%r15w   "
                                              
 registers8:                                  
-  .ascii "%ah     "                          
   .ascii "%al     "                          
-  .ascii "%bh     "                          
   .ascii "%bl     "                          
-  .ascii "%ch     "                          
   .ascii "%cl     "                          
-  .ascii "%dh     "                          
   .ascii "%dl     "                          
   .ascii "%sil    "                          
   .ascii "%dil    "                          
@@ -428,7 +487,8 @@ registers8:
   .ascii "%r13b   "
   .ascii "%r14b   "
   .ascii "%r15b   "
-                                             
-NUM_REG8 = (. - registers8) / REGISTER_STRLEN
+
+hexmap: .ascii "0123456789ABCDEF"
+hex_prefix: .ascii "0x"
 
 .endif
