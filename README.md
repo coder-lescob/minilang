@@ -7,7 +7,7 @@
 - [x] add identifiers tokens
 - [x] parse arithmetic
 - [x] emit arithmetic naively
-- [ ] emit arithmetic better
+- [x] emit arithmetic better
 - [ ] allocating and drop variables
 - [ ] make variables be usable in arithmetic (just bytes for now)
 - [ ] implement all kind of arithmetic pointer arithmetic, quad, etc...
